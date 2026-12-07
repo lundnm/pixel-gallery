@@ -10,18 +10,18 @@
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="preload" href="kit/px-font-bold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="kit/px.css?v=1">
-  <link rel="stylesheet" href="style.css?v=1">
+  <link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
-  <!-- One screen: the piece, and its title line. Swipe left/right to change
-       piece (handled on the stage only); Back, select and the system menu are
-       left to the system. -->
+  <!-- One screen: only the animation, centered on black (r7.3: no frame,
+       name or numbering). Swipe left/right to change piece (handled on the
+       stage only); Back, select and the system menu are left to the system.
+       The piece name lives only in the stage's aria-label, never on screen. -->
   <main id="app" class="pg px-font" data-app="pixel-gallery">
-    <section class="pg-screen" aria-labelledby="pg-title">
-      <div id="pg-stage" class="pg-stage px-panel" tabindex="0" role="group" aria-roledescription="gallery" aria-describedby="pg-title"></div>
-      <p id="pg-title" class="pg-title" aria-live="polite">BEER POUR · 1/10</p>
+    <section class="pg-screen">
+      <div id="pg-stage" class="pg-stage" tabindex="0" role="group" aria-roledescription="gallery" aria-label="Pixel Gallery"></div>
     </section>
   </main>
-  <script type="module" src="app.js?v=9"></script>
+  <script type="module" src="app.js?v=11"></script>
 </body>
 </html>

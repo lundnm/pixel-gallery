@@ -19,30 +19,28 @@ body { overflow: hidden; color: var(--px-fg); }
   display: grid;
   align-content: center;
   justify-items: center;
-  gap: clamp(12px, 2.67vmin, 20px);
   inline-size: 100%;
   block-size: 100%;
   padding: clamp(20px, 4vmin, 32px);
 }
+/* r7.3: only the animation. No frame, box, border, background or ring: the
+   stage is the one and only control and is focused from launch, so there is
+   nothing to choose between and no visible focus cue (justified in
+   BUILD_NOTES.md). */
 .pg-stage {
-  --c: var(--px-gray);
   display: block;
   padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
   outline: none;
 }
-/* Focus is the cursor: the frame brightens. It is the only control. */
-.pg-stage:focus { --c: var(--px-glass); background: rgba(201, 244, 255, 0.05); }
+.pg-stage:focus, .pg-stage:focus-visible { outline: none; box-shadow: none; background: transparent; }
 .pg-canvas {
   display: block;
   inline-size: calc(80 * var(--pg-u));
   block-size: calc(60 * var(--pg-u));
   image-rendering: pixelated;
   image-rendering: crisp-edges;
-}
-.pg-title {
-  margin: 0;
-  font-size: var(--px-fs-m);
-  line-height: 1.2;
-  color: var(--px-white);
-  white-space: nowrap;
 }

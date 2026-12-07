@@ -1,6 +1,6 @@
 // Pixel Gallery for Meta Ray-Ban Display (brief r3).
 //
-// - One screen: an 80x60 pixel canvas (scaled by whole pixels) and a title line.
+// - One screen: only the animation (r7.3: no frame, name or numbering on screen).
 // - Swipe left/right changes piece with a stepped wipe, wrapping at both ends.
 //   Only ArrowLeft/ArrowRight on the stage are handled (preventDefault on just
 //   those); Back, select, Up/Down and the system menu are left alone.
@@ -31,7 +31,6 @@ function readLast(prefix) {
 
 export function mount(root, { storagePrefix = APP } = {}) {
   const stage = root.querySelector('#pg-stage');
-  const title = root.querySelector('#pg-title');
   // Pixel pieces paint an 80x60 art canvas that is scaled up by whole pixels
   // onto the display canvas; HOLOGRAM (a hi-res piece) paints the display
   // canvas directly. The display canvas matches its CSS size 1:1.
@@ -70,8 +69,9 @@ export function mount(root, { storagePrefix = APP } = {}) {
   const piece = () => PIECES[index];
 
   function label() {
-    const text = `${piece().title} · ${index + 1}/${PIECES.length}`;
-    if (title.textContent !== text) title.textContent = text;
+    // Not shown on screen (r7.3); only for assistive tech.
+    const text = piece().title;
+    if (stage.getAttribute('aria-label') !== text) stage.setAttribute('aria-label', text);
     root.dataset.piece = piece().id;
     root.dataset.index = String(index + 1);
   }
@@ -91,9 +91,8 @@ export function mount(root, { storagePrefix = APP } = {}) {
       if (keep > 0) {
         const sx = wipe.dir > 0 ? 0 : b;
         dctx.drawImage(prev, sx, 0, keep, DH, sx, 0, keep, DH);
-        const edge = wipe.dir > 0 ? keep : b - u;
-        dctx.fillStyle = '#fff0fb'; dctx.fillRect(Math.max(0, Math.min(DW - u, edge)), 0, u, DH);
-        dctx.fillStyle = '#ff3fd2'; dctx.fillRect(Math.max(0, Math.min(DW - u, edge + (wipe.dir > 0 ? u : -u))), 0, u, DH);
+        // r7.3: no seam bar. The wipe is just the two pieces meeting at a hard
+        // edge that steps in whole art pixels, so no line is ever drawn.
       }
     }
     drawn++;
@@ -142,9 +141,22 @@ export function mount(root, { storagePrefix = APP } = {}) {
   }
 
   // Scoped key handling: only Left/Right, only on the stage.
-  stage.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowRight') { e.preventDefault(); go(1); }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); }
+  function onArrow(e) {
+    if (e.key === 'ArrowRight') { e.preventDefault(); go(1); return true; }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); return true; }
+    return false;
+  }
+  stage.addEventListener('keydown', onArrow);
+  // BUG-4: if focus is ever lost (nothing focused, so keys land on <body>),
+  // the first swipe must still change the piece: there is no focus cue, so a
+  // swipe that only refocused the stage would look dead. Only when NOTHING is
+  // focused, so a host page's own controls (the HUD later) are never touched.
+  // preventDefault stops spatial navigation's default move, then focus goes
+  // back to the stage for the swipes after.
+  document.addEventListener('keydown', (e) => {
+    const a = document.activeElement;
+    if (e.defaultPrevented || (a && a !== document.body && a !== document.documentElement)) return;
+    if (onArrow(e)) stage.focus({ preventScroll: true });
   });
 
   function onVisibility() {

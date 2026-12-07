@@ -5,7 +5,7 @@
 
 const PREFIX = 'pixel-gallery-';
 // Bump on every deploy that changes a precached file.
-const CACHE = `${PREFIX}v9`;
+const CACHE = `${PREFIX}v11`;
 const SHELL = [
   './',
   './style.css',
