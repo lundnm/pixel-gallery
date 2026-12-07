@@ -1,0 +1,48 @@
+/* Pixel Gallery layout. Look comes from kit/px.css; everything is under .pg
+   so the gallery can be mounted inside the modular HUD later. */
+
+* { box-sizing: border-box; }
+html, body { margin: 0; inline-size: 100%; block-size: 100%; background: #000; }
+body { overflow: hidden; color: var(--px-fg); }
+
+.pg {
+  /* One art pixel = --pg-u CSS pixels, a whole number so the art stays crisp
+     (6 at 600x600, 5 at 520, 7 at 720). */
+  --pg-u: 6px;
+  inline-size: 100%;
+  block-size: 100%;
+}
+@supports (width: round(down, 1px, 1px)) {
+  .pg { --pg-u: max(3px, round(down, 1vmin, 1px)); }
+}
+.pg-screen {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: clamp(12px, 2.67vmin, 20px);
+  inline-size: 100%;
+  block-size: 100%;
+  padding: clamp(20px, 4vmin, 32px);
+}
+.pg-stage {
+  --c: var(--px-gray);
+  display: block;
+  padding: 0;
+  outline: none;
+}
+/* Focus is the cursor: the frame brightens. It is the only control. */
+.pg-stage:focus { --c: var(--px-glass); background: rgba(201, 244, 255, 0.05); }
+.pg-canvas {
+  display: block;
+  inline-size: calc(80 * var(--pg-u));
+  block-size: calc(60 * var(--pg-u));
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+.pg-title {
+  margin: 0;
+  font-size: var(--px-fs-m);
+  line-height: 1.2;
+  color: var(--px-white);
+  white-space: nowrap;
+}

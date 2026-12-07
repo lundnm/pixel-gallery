@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "name": "Pixel Gallery",
+  "description": "A pocket gallery of looping 8-bit animations and art to flip through on your glasses.",
+  "appearance": {
+    "theme_color": "#B45CFF",
+    "icon": {
+      "src": "../icon.png",
+      "type": "monochrome"
+    }
+  }
+}
