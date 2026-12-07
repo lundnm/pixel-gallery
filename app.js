@@ -12,7 +12,7 @@
 // mount(root) scopes everything to its root, so the modular HUD can host the
 // gallery as its start or idle screen later.
 
-import { PIECES, W, H } from './pieces.js';
+import { PIECES, W, H } from './pieces.js?v=12';
 import { createPixelCanvas } from './kit/pixcanvas.js';
 
 const APP = 'pixel-gallery';
@@ -48,9 +48,9 @@ export function mount(root, { storagePrefix = APP } = {}) {
   }
   fit();
   try { new ResizeObserver(() => { fit(); if (running) paint(); }).observe(display); } catch { /* older engines: fixed size */ }
-  function renderPiece(pc, f, ctx) {
+  function renderPiece(pc, f, ctx, live = false) {
     const DW = display.width, DH = display.height;
-    if (pc.hires) { pc.drawHi(ctx, DW, DH, f % pc.frames); return; }
+    if (pc.hires) { pc.drawHi(ctx, DW, DH, f % pc.frames, live); return; }
     pc.draw(art.p, f % pc.frames);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(art.canvas, 0, 0, DW, DH);
@@ -65,6 +65,7 @@ export function mount(root, { storagePrefix = APP } = {}) {
   let timer = 0;
   let running = false;
   let wipe = null;        // { from, fromFrame, dir, step }
+  let timingVersion = -1;
 
   const piece = () => PIECES[index];
 
@@ -81,7 +82,7 @@ export function mount(root, { storagePrefix = APP } = {}) {
   }
 
   function paint() {
-    renderPiece(piece(), frame, dctx);
+    renderPiece(piece(), frame, dctx, true);
     if (wipe) {
       const old = PIECES[wipe.from];
       renderPiece(old, wipe.fromFrame, pctx);
@@ -96,6 +97,9 @@ export function mount(root, { storagePrefix = APP } = {}) {
       }
     }
     drawn++;
+    // AC-14: publish a hi-res piece's frame timing for the twin (data-holo-timing).
+    const tmg = piece().timing;
+    if (tmg && tmg.version !== timingVersion) { timingVersion = tmg.version; root.dataset.holoTiming = JSON.stringify(tmg); }
     root.dataset.frame = String(drawn);
   }
 
@@ -117,6 +121,7 @@ export function mount(root, { storagePrefix = APP } = {}) {
     if (running) return;
     running = true;
     root.dataset.running = 'true';
+    piece().resetTiming?.();                  // AC-14: timing is per showing (not across a hidden gap)
     tick();                                   // draw the current frame at once: no intro
   }
 
@@ -134,6 +139,7 @@ export function mount(root, { storagePrefix = APP } = {}) {
     index = (index + dir + PIECES.length) % PIECES.length;
     frame = 0;
     wipe = { from, fromFrame, dir, step: 1 };
+    piece().resetTiming?.();                 // AC-14: a fresh timing record for each swipe onto a piece
     label();
     prefetchNear();
     save();

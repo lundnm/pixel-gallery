@@ -9,7 +9,6 @@
 
 import { hash } from './kit/pixcanvas.js';
 import { GLASSES } from './kit/glasses.js';
-import { hologramTint } from './kit/hologram.js';
 
 export const W = 80;
 export const H = 60;
@@ -540,68 +539,96 @@ const cigarette = {
 // ---------------------------------------------------------------- 10 HOLOGRAM (r7.1: realistic 3D)
 // The one piece that isn't 8-bit. An original 3D woman (MPFB/MakeHuman CC0
 // assets, our own outfit and keyframed dance, rendered in Blender), shipped as
-// 96 pre-rendered frames (4 s at 24 fps, 288x256) plus their outfit masks in
-// two WebP atlases (~530 KB, precached). Each frame is tinted in the app by
-// kit/hologram.js the first time it is shown (the rest are pre-tinted in idle
-// slices) and cached, so playback is just drawImage. Until the atlases are
-// decoded a soft cyan placeholder glow pulses in her place.
-// Loaded only when HOLOGRAM is current or one swipe away (prefetch).
-const HOLO_FW = 288, HOLO_FH = 256, HOLO_COLS = 12, HOLO_N = 96;
+// 96 frames (4 s at 24 fps, 288x256) with the hologram tint already baked in
+// (r7.4, AC-14): tools/hologram/bake.mjs runs the same hologramTint offline and
+// writes one atlas, holo/tinted.webp (precached). At play time there is no
+// per-pixel work at all: each frame is one drawImage from the decoded atlas,
+// so the first loop is exactly as smooth as every later one.
+// The atlas is fetched and decoded off the main thread (createImageBitmap)
+// when HOLOGRAM is current or one swipe away (prefetch); a soft cyan
+// placeholder glow pulses in her place until it is decoded and warmed.
+// Decoded atlas: 3456x2048 RGBA = about 28 MB, held while the app runs.
+const HOLO_FW = 288, HOLO_FH = 256, HOLO_COLS = 12, HOLO_N = 96, HOLO_FPS = 24;
+const HOLO_MS = 1000 / HOLO_FPS;
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 function createHologram() {
-  let state = 'idle';
-  let frames = null, masks = null, work = null, wctx = null, idleTimer = 0;
-  const tinted = new Array(HOLO_N);
-  const loadImg = (src) => new Promise((ok, fail) => { const i = new Image(); i.decoding = 'async'; i.onload = () => (i.decode ? i.decode().catch(() => {}) : Promise.resolve()).then(() => ok(i)); i.onerror = fail; i.src = new URL(src, import.meta.url).href; });
+  let state = 'idle';            // idle → loading → decoded → ready (warmed)
+  let atlas = null;
+  let loadStart = 0, loadMs = null, warmMs = null;
+  // AC-14 frame timing, per showing of the piece (reset on every swipe in and
+  // every return to visible). A frame is "late" when it is shown more than one
+  // frame interval after it was due (gap > 2 intervals, about 83 ms); the
+  // placeholder's last draw counts as the previous frame, so a hitch on the
+  // first real frame is caught. Intentional glitch slices are baked into the
+  // images, not timing, so they never count.
+  let tm = null;
+  const resetTiming = () => { tm = { last: 0, count: 0, loops: [], version: (tm ? tm.version : 0) + 1 }; };
+  resetTiming();
+  const url = new URL('./holo/tinted.webp', import.meta.url).href;
+  async function decode() {
+    if (typeof createImageBitmap === 'function' && typeof fetch === 'function') {
+      try {
+        const r = await fetch(url);
+        if (r.ok) return await createImageBitmap(await r.blob());
+      } catch { /* fall back to an <img> */ }
+    }
+    const i = new Image(); i.decoding = 'async'; i.src = url;
+    await (i.decode ? i.decode() : new Promise((ok, fail) => { i.onload = ok; i.onerror = fail; }));
+    return i;
+  }
   function load() {
     if (state !== 'idle') return;
-    state = 'loading';
-    Promise.all([loadImg('./holo/frames.webp'), loadImg('./holo/masks.webp')]).then(([f, m]) => {
-      frames = f; masks = m; state = 'ready';
-      work = document.createElement('canvas'); work.width = HOLO_FW; work.height = HOLO_FH;
-      wctx = work.getContext('2d', { willReadFrequently: true });
-    }).catch(() => { state = 'idle'; });
+    state = 'loading'; loadStart = now();
+    decode().then((a) => { atlas = a; state = 'decoded'; }).catch(() => { state = 'idle'; });
   }
-  function tint(f) {
-    if (tinted[f]) return tinted[f];
-    const sx = (f % HOLO_COLS) * HOLO_FW, sy = Math.floor(f / HOLO_COLS) * HOLO_FH;
-    wctx.clearRect(0, 0, HOLO_FW, HOLO_FH); wctx.drawImage(frames, sx, sy, HOLO_FW, HOLO_FH, 0, 0, HOLO_FW, HOLO_FH);
-    const ref = wctx.getImageData(0, 0, HOLO_FW, HOLO_FH);
-    wctx.clearRect(0, 0, HOLO_FW, HOLO_FH); wctx.drawImage(masks, sx, sy, HOLO_FW, HOLO_FH, 0, 0, HOLO_FW, HOLO_FH);
-    const mask = wctx.getImageData(0, 0, HOLO_FW, HOLO_FH);
-    const c = document.createElement('canvas'); c.width = HOLO_FW; c.height = HOLO_FH;
-    c.getContext('2d').putImageData(hologramTint(ref, mask, f), 0, 0);
-    tinted[f] = c;
-    return c;
-  }
-  function pretint(from) {                         // tint the next few frames ahead, one per slice
-    clearTimeout(idleTimer);
-    let k = 1;
-    const step = () => {
-      if (state !== 'ready' || k > 6) return;
-      const f = (from + k) % HOLO_N; k++;
-      if (!tinted[f]) tint(f);
-      idleTimer = setTimeout(step, 4);
-    };
-    idleTimer = setTimeout(step, 4);
+  function record(live) {
+    if (!live) return;
+    const t = now();
+    if (state === 'ready') {
+      const i = Math.floor(tm.count / HOLO_N);
+      const L = tm.loops[i] || (tm.loops[i] = { frames: 0, late: 0, maxLateMs: 0, hitches: 0 });
+      if (tm.last) {
+        const lateMs = Math.max(0, t - tm.last - HOLO_MS);
+        if (lateMs > HOLO_MS) L.late++;              // AC-14 "late"
+        if (lateMs > HOLO_MS / 2) L.hitches++;       // stricter: more than half a frame late
+        if (lateMs > L.maxLateMs) L.maxLateMs = Math.round(lateMs * 10) / 10;
+      }
+      L.frames++; tm.count++;
+      if (tm.count % HOLO_N === 0 || tm.count === 1) tm.version++;
+    }
+    tm.last = t;
   }
   return {
-    id: 'hologram', title: 'HOLOGRAM', frames: HOLO_N, fps: 24, hires: true,
+    id: 'hologram', title: 'HOLOGRAM', frames: HOLO_N, fps: HOLO_FPS, hires: true,
     prefetch: load,
     get ready() { return state === 'ready'; },
-    drawHi(ctx, DW, DH, f) {
+    resetTiming,
+    get timing() { return { version: tm.version, loadMs, warmMs, frames: tm.count, loops: tm.loops.map((l) => ({ ...l })), lateLimitMs: Math.round(HOLO_MS * 10) / 10, maxLateAllowedMs: Math.round(2 * HOLO_MS * 10) / 10 }; },
+    drawHi(ctx, DW, DH, f, live = true) {
       ctx.fillStyle = '#000'; ctx.fillRect(0, 0, DW, DH);
       const h = DH, w = (h * HOLO_FW) / HOLO_FH, x = (DW - w) / 2;
       if (state !== 'ready') {                     // placeholder: a soft cyan glow where she will appear
         load();
+        if (state === 'decoded') {
+          // Warm-up: one tiny draw from the atlas (its top-left pixel is black)
+          // so any texture upload happens on a placeholder frame, not on her
+          // first real frame. She appears on the next tick.
+          const w0 = now();
+          ctx.drawImage(atlas, 0, 0, 1, 1, 0, 0, 1, 1);
+          warmMs = Math.round((now() - w0) * 10) / 10;
+          state = 'ready'; loadMs = Math.round(now() - loadStart); tm.version++;
+        }
         const pulse = 0.55 + 0.25 * Math.sin((f / HOLO_N) * Math.PI * 8);
         const g = ctx.createRadialGradient(DW / 2, DH * 0.5, 4, DW / 2, DH * 0.5, h * 0.42);
         g.addColorStop(0, `rgba(70,225,245,${0.5 * pulse})`); g.addColorStop(0.5, `rgba(0,150,165,${0.22 * pulse})`); g.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = g; ctx.fillRect(0, 0, DW, DH);
+        record(live);
         return;
       }
+      const k = f % HOLO_N;
       ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(tint(f), x, 0, w, h);
-      pretint(f);
+      ctx.drawImage(atlas, (k % HOLO_COLS) * HOLO_FW, Math.floor(k / HOLO_COLS) * HOLO_FH, HOLO_FW, HOLO_FH, x, 0, w, h);
+      record(live);
     },
     draw(p) { p.clear(); },                         // not used: HOLOGRAM paints the display canvas directly
   };
