@@ -536,105 +536,139 @@ const cigarette = {
   },
 };
 
-// ---------------------------------------------------------------- 10 HOLOGRAM (r7.1: realistic 3D)
-// The one piece that isn't 8-bit. An original 3D woman (MPFB/MakeHuman CC0
-// assets, our own outfit and keyframed dance, rendered in Blender), shipped as
-// 96 frames (4 s at 24 fps, 288x256) with the hologram tint already baked in
-// (r7.4, AC-14): tools/hologram/bake.mjs runs the same hologramTint offline and
-// writes one atlas, holo/tinted.webp (precached). At play time there is no
-// per-pixel work at all: each frame is one drawImage from the decoded atlas,
-// so the first loop is exactly as smooth as every later one.
-// The atlas is fetched and decoded off the main thread (createImageBitmap)
-// when HOLOGRAM is current or one swipe away (prefetch); a soft cyan
-// placeholder glow pulses in her place until it is decoded and warmed.
-// Decoded atlas: 3456x2048 RGBA = about 28 MB, held while the app runs.
-const HOLO_FW = 288, HOLO_FH = 256, HOLO_COLS = 12, HOLO_N = 96, HOLO_FPS = 24;
-const HOLO_MS = 1000 / HOLO_FPS;
+// ---------------------------------------------------------------- 3D pieces (r8)
+// Every 3D piece is a baked loop: modelled, lit, animated and rendered in
+// Blender (tools/<piece>/scene.py), packed by tools/common/pack.py into one
+// WebP atlas of 96 frames (4 s at 24 fps). At play time there is no per-pixel
+// work: each frame is one drawImage from the decoded atlas, so the first loop
+// is as smooth as every later one (AC-14, the HOLOGRAM r7.4 lesson).
+//
+// HOLOGRAM (r7.1) is one of them: an original 3D woman (MPFB/MakeHuman CC0
+// assets, our outfit and keyframed dance) with the hologram tint baked in
+// (tools/hologram/bake.mjs -> holo/tinted.webp, 288x256 frames).
+//
+// Memory: a decoded atlas is 28-39 MB, so at most MAX_DECODED atlases are held
+// at once (the current piece plus one neighbour). Older ones are closed. The
+// atlas is fetched and decoded off the main thread (createImageBitmap); a soft
+// glow in the collection's colour stands in until it is decoded and warmed.
+const N3D = 96, FPS3D = 24, MS3D = 1000 / FPS3D, COLS3D = 12;
+const MAX_DECODED = 2;
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
-function createHologram() {
-  let state = 'idle';            // idle → loading → decoded → ready (warmed)
-  let atlas = null;
+const decodedLRU = [];                         // pieces holding a decoded atlas, oldest first
+
+function touchDecoded(pc, keep) {
+  const i = decodedLRU.indexOf(pc); if (i >= 0) decodedLRU.splice(i, 1);
+  decodedLRU.push(pc);
+  while (decodedLRU.length > MAX_DECODED) {
+    const k = decodedLRU.findIndex((q) => !keep.includes(q));
+    if (k < 0) break;
+    decodedLRU.splice(k, 1)[0].release();
+  }
+}
+
+// dy: vertical nudge as a fraction of the display height (+ = down), so every
+// subject's visual centre sits on the display centre (AC-17, BUG-2).
+function createAtlasPiece({ id, title, url, fw, fh, scale = 1, dy = 0, glow = [255, 190, 110] }) {
+  let state = 'idle';            // idle -> loading -> decoded -> ready (warmed)
+  let atlas = null, gen = 0;
   let loadStart = 0, loadMs = null, warmMs = null;
-  // AC-14 frame timing, per showing of the piece (reset on every swipe in and
+  // AC-14 frame timing, per showing of the piece (reset on every arrival and
   // every return to visible). A frame is "late" when it is shown more than one
-  // frame interval after it was due (gap > 2 intervals, about 83 ms); the
-  // placeholder's last draw counts as the previous frame, so a hitch on the
-  // first real frame is caught. Intentional glitch slices are baked into the
-  // images, not timing, so they never count.
+  // frame interval after it was due; the placeholder's last draw counts as the
+  // previous frame, so a hitch on the first real frame is caught.
   let tm = null;
   const resetTiming = () => { tm = { last: 0, count: 0, loops: [], version: (tm ? tm.version : 0) + 1 }; };
   resetTiming();
-  const url = new URL('./holo/tinted.webp', import.meta.url).href;
+  const href = new URL(url, import.meta.url).href;
   async function decode() {
     if (typeof createImageBitmap === 'function' && typeof fetch === 'function') {
       try {
-        const r = await fetch(url);
+        const r = await fetch(href);
         if (r.ok) return await createImageBitmap(await r.blob());
       } catch { /* fall back to an <img> */ }
     }
-    const i = new Image(); i.decoding = 'async'; i.src = url;
+    const i = new Image(); i.decoding = 'async'; i.src = href;
     await (i.decode ? i.decode() : new Promise((ok, fail) => { i.onload = ok; i.onerror = fail; }));
     return i;
   }
-  function load() {
-    if (state !== 'idle') return;
-    state = 'loading'; loadStart = now();
-    decode().then((a) => { atlas = a; state = 'decoded'; }).catch(() => { state = 'idle'; });
-  }
-  function record(live) {
-    if (!live) return;
-    const t = now();
-    if (state === 'ready') {
-      const i = Math.floor(tm.count / HOLO_N);
-      const L = tm.loops[i] || (tm.loops[i] = { frames: 0, late: 0, maxLateMs: 0, hitches: 0 });
-      if (tm.last) {
-        const lateMs = Math.max(0, t - tm.last - HOLO_MS);
-        if (lateMs > HOLO_MS) L.late++;              // AC-14 "late"
-        if (lateMs > HOLO_MS / 2) L.hitches++;       // stricter: more than half a frame late
-        if (lateMs > L.maxLateMs) L.maxLateMs = Math.round(lateMs * 10) / 10;
-      }
-      L.frames++; tm.count++;
-      if (tm.count % HOLO_N === 0 || tm.count === 1) tm.version++;
-    }
-    tm.last = t;
-  }
-  return {
-    id: 'hologram', title: 'HOLOGRAM', frames: HOLO_N, fps: HOLO_FPS, hires: true,
-    prefetch: load,
+  const self = {
+    id, title, frames: N3D, fps: FPS3D, hires: true, is3d: true, glow,
+    load(keep = []) {
+      touchDecoded(self, [self, ...keep]);
+      if (state !== 'idle') return;
+      state = 'loading'; loadStart = now(); const g = ++gen;
+      decode().then((a) => {
+        if (g !== gen) { a.close?.(); return; }          // released while loading
+        atlas = a; state = 'decoded';
+      }).catch(() => { if (g === gen) state = 'idle'; });
+    },
+    release() {
+      gen++; if (atlas && atlas.close) atlas.close();
+      atlas = null; state = 'idle';
+    },
     get ready() { return state === 'ready'; },
+    get decoded() { return state === 'decoded' || state === 'ready'; },
     resetTiming,
-    get timing() { return { version: tm.version, loadMs, warmMs, frames: tm.count, loops: tm.loops.map((l) => ({ ...l })), lateLimitMs: Math.round(HOLO_MS * 10) / 10, maxLateAllowedMs: Math.round(2 * HOLO_MS * 10) / 10 }; },
-    drawHi(ctx, DW, DH, f, live = true) {
-      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, DW, DH);
-      const h = DH, w = (h * HOLO_FW) / HOLO_FH, x = (DW - w) / 2;
-      if (state !== 'ready') {                     // placeholder: a soft cyan glow where she will appear
-        load();
-        if (state === 'decoded') {
-          // Warm-up: one tiny draw from the atlas (its top-left pixel is black)
-          // so any texture upload happens on a placeholder frame, not on her
-          // first real frame. She appears on the next tick.
-          const w0 = now();
-          ctx.drawImage(atlas, 0, 0, 1, 1, 0, 0, 1, 1);
-          warmMs = Math.round((now() - w0) * 10) / 10;
-          state = 'ready'; loadMs = Math.round(now() - loadStart); tm.version++;
+    get timing() { return { piece: id, version: tm.version, loadMs, warmMs, frames: tm.count, loops: tm.loops.map((l) => ({ ...l })), lateLimitMs: Math.round(MS3D * 10) / 10, maxLateAllowedMs: Math.round(2 * MS3D * 10) / 10 }; },
+    record() {
+      const t = now();
+      if (state === 'ready') {
+        const i = Math.floor(tm.count / N3D);
+        const L = tm.loops[i] || (tm.loops[i] = { frames: 0, late: 0, maxLateMs: 0, hitches: 0 });
+        if (tm.last) {
+          const lateMs = Math.max(0, t - tm.last - MS3D);
+          if (lateMs > MS3D) L.late++;
+          if (lateMs > MS3D / 2) L.hitches++;
+          if (lateMs > L.maxLateMs) L.maxLateMs = Math.round(lateMs * 10) / 10;
         }
-        const pulse = 0.55 + 0.25 * Math.sin((f / HOLO_N) * Math.PI * 8);
-        const g = ctx.createRadialGradient(DW / 2, DH * 0.5, 4, DW / 2, DH * 0.5, h * 0.42);
-        g.addColorStop(0, `rgba(70,225,245,${0.5 * pulse})`); g.addColorStop(0.5, `rgba(0,150,165,${0.22 * pulse})`); g.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = g; ctx.fillRect(0, 0, DW, DH);
-        record(live);
+        L.frames++; tm.count++;
+        if (tm.count % N3D === 0 || tm.count === 1) tm.version++;
+      }
+      tm.last = t;
+    },
+    // Paint frame f into ctx over a DW x DH area (caller clears and sets
+    // alpha/transform). The piece is centred and scaled so every 3D piece
+    // fills a similar share of the display (AC-17).
+    paint(ctx, DW, DH, f) {
+      if (state === 'decoded') {
+        // Warm-up: one tiny draw so any texture upload happens on a
+        // placeholder frame, not on the first real frame.
+        const w0 = now();
+        ctx.drawImage(atlas, 0, 0, 1, 1, 0, 0, 1, 1);
+        warmMs = Math.round((now() - w0) * 10) / 10;
+        state = 'ready'; loadMs = Math.round(now() - loadStart); tm.version++;
+      } else if (state !== 'ready') {
+        if (state === 'idle') self.load();
+        const pulse = 0.55 + 0.25 * Math.sin((now() / 1000) * Math.PI * 2);
+        const [r, g, b] = glow;
+        const gr = ctx.createRadialGradient(DW / 2, DH / 2, 4, DW / 2, DH / 2, DH * 0.36);
+        gr.addColorStop(0, `rgba(${r},${g},${b},${0.42 * pulse})`); gr.addColorStop(0.55, `rgba(${r},${g},${b},${0.14 * pulse})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = gr; ctx.fillRect(0, 0, DW, DH);
         return;
       }
-      const k = f % HOLO_N;
+      const k = ((f % N3D) + N3D) % N3D;
+      const h = DH * scale, w = (h * fw) / fh;
       ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(atlas, (k % HOLO_COLS) * HOLO_FW, Math.floor(k / HOLO_COLS) * HOLO_FH, HOLO_FW, HOLO_FH, x, 0, w, h);
-      record(live);
+      ctx.drawImage(atlas, (k % COLS3D) * fw, Math.floor(k / COLS3D) * fh, fw, fh, (DW - w) / 2, (DH - h) / 2 + Math.round(dy * DH), w, h);
     },
-    draw(p) { p.clear(); },                         // not used: HOLOGRAM paints the display canvas directly
   };
+  return self;
 }
-const hologram = createHologram();
 
-// Brief r7 order. Removed: sleepy-cat, rocket, neon-arcade (r5) and rain-city
-// (r7); saved ids for them reopen at piece 1.
-export const PIECES = [beer, campfire, fishTank, ocean, fireworks, neonTokyo, slotMachines, nightCity, cigarette, hologram];
+const WARM = [255, 170, 80], CLUB = [235, 90, 220];
+const tree = createAtlasPiece({ id: 'tree', title: 'TREE', url: './art3d/tree.webp', fw: 320, fh: 320, dy: -0.008, glow: WARM });
+const snowGlobe = createAtlasPiece({ id: 'snow-globe', title: 'SNOW GLOBE', url: './art3d/snow-globe.webp', fw: 320, fh: 320, dy: -0.05, glow: WARM });
+const fireplace = createAtlasPiece({ id: 'fireplace', title: 'FIREPLACE', url: './art3d/fireplace.webp', fw: 320, fh: 320, dy: 0.044, glow: WARM });
+const hologram = createAtlasPiece({ id: 'hologram', title: 'HOLOGRAM', url: './holo/tinted.webp', fw: 288, fh: 256, scale: 0.9, dy: -0.042, glow: [70, 225, 245] });
+const discoBall = createAtlasPiece({ id: 'disco-ball', title: 'DISCO BALL', url: './art3d/disco-ball.webp', fw: 320, fh: 320, glow: CLUB });
+const cocktail = createAtlasPiece({ id: 'cocktail', title: 'COCKTAIL', url: './art3d/cocktail.webp', fw: 320, fh: 320, dy: -0.05, glow: [255, 150, 60] });
+
+// Brief r8: three collections in the owner's order. Removed: sleepy-cat,
+// rocket, neon-arcade (r5) and rain-city (r7); saved ids for them reopen on
+// the 8-bit collection's first piece. HOLOGRAM moved to Going Out (Q17).
+export const COLLECTIONS = [
+  { id: '8-bit', title: '8-BIT', pieces: [beer, campfire, fishTank, ocean, fireworks, neonTokyo, slotMachines, nightCity, cigarette] },
+  { id: 'christmas', title: 'CHRISTMAS', pieces: [tree, snowGlobe, fireplace] },
+  { id: 'going-out', title: 'GOING OUT', pieces: [hologram, discoBall, cocktail] },
+];
+export const PIECES = COLLECTIONS.flatMap((c) => c.pieces);

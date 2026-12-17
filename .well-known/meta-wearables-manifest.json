@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "Pixel Gallery",
-  "description": "A pocket gallery of looping 8-bit animations and art to flip through on your glasses.",
+  "description": "A pocket gallery of looping art in three collections, 8-bit, Christmas and Going Out, to flip through on your glasses.",
   "appearance": {
     "theme_color": "#B45CFF",
     "icon": {

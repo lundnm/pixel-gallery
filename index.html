@@ -3,25 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="A pocket gallery of looping 8-bit animations and art to flip through on your glasses.">
+  <meta name="description" content="A pocket gallery of looping art in three collections, 8-bit, Christmas and Going Out, to flip through on your glasses.">
   <meta name="mrbd-web-app-capable" content="yes">
   <meta name="application-name" content="Pixel Gallery">
   <title>Pixel Gallery</title>
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="preload" href="kit/px-font-bold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="kit/px.css?v=1">
-  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
   <!-- One screen: only the animation, centered on black (r7.3: no frame,
-       name or numbering). Swipe left/right to change piece (handled on the
-       stage only); Back, select and the system menu are left to the system.
+       name or numbering). Swipe left/right to change piece, up/down to change
+       collection (handled on the stage only); Back, select and the system menu are left to the system.
        The piece name lives only in the stage's aria-label, never on screen. -->
   <main id="app" class="pg px-font" data-app="pixel-gallery">
     <section class="pg-screen">
       <div id="pg-stage" class="pg-stage" tabindex="0" role="group" aria-roledescription="gallery" aria-label="Pixel Gallery"></div>
     </section>
   </main>
-  <script type="module" src="app.js?v=12"></script>
+  <script type="module" src="app.js?v=14"></script>
 </body>
 </html>

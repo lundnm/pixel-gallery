@@ -40,7 +40,7 @@ body { overflow: hidden; color: var(--px-fg); }
 .pg-canvas {
   display: block;
   inline-size: calc(80 * var(--pg-u));
-  block-size: calc(60 * var(--pg-u));
+  block-size: calc(80 * var(--pg-u));   /* r8: square, so 3D pieces get room; 8-bit art sits in its middle 80x60 */
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }

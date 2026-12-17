@@ -5,7 +5,7 @@
 
 const PREFIX = 'pixel-gallery-';
 // Bump on every deploy that changes a precached file.
-const CACHE = `${PREFIX}v12`;
+const CACHE = `${PREFIX}v14`;
 const SHELL = [
   './',
   './style.css',
@@ -19,6 +19,11 @@ const SHELL = [
   './kit/sprite.js',
   './kit/glasses.js',
   './holo/tinted.webp',
+  './art3d/tree.webp',
+  './art3d/snow-globe.webp',
+  './art3d/fireplace.webp',
+  './art3d/disco-ball.webp',
+  './art3d/cocktail.webp',
   './favicon.png',
 ];
 const TIMEOUT_MS = 3500;
