@@ -22,6 +22,17 @@ body { overflow: hidden; color: var(--px-fg); }
   inline-size: 100%;
   block-size: 100%;
   padding: clamp(20px, 4vmin, 32px);
+  /* r9 status line (AC-19): keep the art clear of the top line, symmetric so
+     the piece stays centered, and never squash below the art's own size. */
+  padding-block: max(clamp(20px, 4vmin, 32px), var(--sl-room));
+  min-block-size: calc(80 * var(--pg-u) + 2 * var(--sl-room));
+}
+/* r9 status line: at its quietest. Thin, dim, no glow, no box. */
+.pg .sl, body > .sl {
+  --sl-weight: 300;
+  --sl-color: rgba(235, 240, 255, 0.5);
+  --sl-tracking: 0.08em;
+  --sl-glow: none;
 }
 /* r7.3: only the animation. No frame, box, border, background or ring: the
    stage is the one and only control and is focused from launch, so there is
